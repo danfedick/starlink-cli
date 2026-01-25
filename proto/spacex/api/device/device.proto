@@ -1,0 +1,579 @@
+syntax = "proto3";
+package SpaceX.API.Device;
+
+import "spacex/api/common/status/status.proto";
+
+option go_package = "spacex.com/api/device";
+
+service Device {
+    rpc Handle(Request) returns (Response);
+    rpc Stream(stream Request) returns (stream Response);
+}
+
+message Request {
+    uint64 id = 1;
+    uint64 epoch_id = 14;
+    string target_id = 13;
+    oneof request {
+        GetNextIdRequest get_next_id = 1006;
+        AuthenticateRequest authenticate = 1005;
+        EnableDebugTelemRequest enable_debug_telem = 1034;
+        FactoryResetRequest factory_reset = 1011;
+        GetDeviceInfoRequest get_device_info = 1004;
+        GetHistoryRequest get_history = 1007;
+        GetLogRequest get_log = 1012;
+        GetNetworkInterfacesRequest get_network_interfaces = 1015;
+        GetPingRequest get_ping = 1009;
+        PingHostRequest ping_host = 1016;
+        GetStatusRequest get_status = 1001;
+        RebootRequest reboot = 1002;
+        SetSkuRequest set_sku = 1013;
+        SetTrustedKeysRequest set_trusted_keys = 1010;
+        SpeedTestRequest speed_test = 1003;
+        UpdateRequest update = 1014;
+        GetLocationRequest get_location = 1017;
+        GetHeapDumpRequest get_heap_dump = 1019;
+        RestartControlRequest restart_control = 1020;
+        FuseRequest fuse = 1021;
+        GetPersistentStatsRequest get_persistent_stats = 1022;
+        GetConnectionsRequest get_connections = 1023;
+        FlushTelemRequest flush_telem = 1026;
+        StartSpeedtestRequest start_speedtest = 1027;
+        GetSpeedtestStatusRequest get_speedtest_status = 1028;
+        StartDishStowRequest dish_stow = 2002;
+        DishGetContextRequest dish_get_context = 2003;
+        DishGetObstructionMapRequest dish_get_obstruction_map = 2008;
+        DishSetEmcRequest dish_set_emc = 2007;
+        DishGetEmcRequest dish_get_emc = 2009;
+        DishSetConfigRequest dish_set_config = 2010;
+        DishGetConfigRequest dish_get_config = 2011;
+        WifiGetClientsRequest wifi_get_clients = 3002;
+        WifiGetHistoryRequest wifi_get_history = 3003;
+        WifiGetDiagnosticsRequest wifi_get_diagnostics = 3005;
+        WifiGetConfigRequest wifi_get_config = 3006;
+        WifiSetConfigRequest wifi_set_config = 3001;
+        WifiSetupRequest wifi_setup = 3004;
+        WifiGetPingMetricsRequest wifi_get_ping_metrics = 3007;
+        WifiSelfTestRequest wifi_self_test = 3010;
+        WifiRfTestRequest wifi_rf_test = 3011;
+        TransceiverGetStatusRequest transceiver_get_status = 4001;
+        TransceiverGetTelemetryRequest transceiver_get_telemetry = 4002;
+    }
+}
+
+message Response {
+    uint64 id = 1;
+    SpaceX.API.Status.Status status = 2;
+    SpaceX.API.Status.Status api_version = 3;
+    oneof response {
+        GetNextIdResponse get_next_id = 1006;
+        AuthenticateResponse authenticate = 1005;
+        EnableDebugTelemResponse enable_debug_telem = 1034;
+        FactoryResetResponse factory_reset = 1011;
+        GetDeviceInfoResponse get_device_info = 1004;
+        GetHistoryResponse get_history = 1007;
+        GetLogResponse get_log = 1012;
+        GetNetworkInterfacesResponse get_network_interfaces = 1015;
+        GetPingResponse get_ping = 1009;
+        PingHostResponse ping_host = 1016;
+        DishGetStatusResponse dish_get_status = 1001;
+        DishRebootResponse dish_reboot = 1002;
+        DishSetSkuResponse dish_set_sku = 1013;
+        SetTrustedKeysResponse set_trusted_keys = 1010;
+        SpeedTestResponse speed_test = 1003;
+        DishUpdateResponse dish_update = 1014;
+        GetLocationResponse get_location = 1017;
+        GetHeapDumpResponse get_heap_dump = 1019;
+        RestartControlResponse restart_control = 1020;
+        FuseResponse fuse = 1021;
+        GetPersistentStatsResponse get_persistent_stats = 1022;
+        GetConnectionsResponse get_connections = 1023;
+        FlushTelemResponse flush_telem = 1026;
+        StartSpeedtestResponse start_speedtest = 1027;
+        GetSpeedtestStatusResponse get_speedtest_status = 1028;
+        DishStowResponse dish_stow = 2002;
+        DishGetContextResponse dish_get_context = 2003;
+        DishGetObstructionMapResponse dish_get_obstruction_map = 2008;
+        DishSetEmcResponse dish_set_emc = 2007;
+        DishGetEmcResponse dish_get_emc = 2009;
+        DishSetConfigResponse dish_set_config = 2010;
+        DishGetConfigResponse dish_get_config = 2011;
+        WifiGetClientsResponse wifi_get_clients = 3002;
+        WifiGetHistoryResponse wifi_get_history = 3003;
+        WifiGetDiagnosticsResponse wifi_get_diagnostics = 3005;
+        WifiGetConfigResponse wifi_get_config = 3006;
+        WifiSetConfigResponse wifi_set_config = 3001;
+        WifiSetupResponse wifi_setup = 3004;
+        WifiGetPingMetricsResponse wifi_get_ping_metrics = 3007;
+        WifiSelfTestResponse wifi_self_test = 3010;
+        WifiRfTestResponse wifi_rf_test = 3011;
+        TransceiverGetStatusResponse transceiver_get_status = 4001;
+        TransceiverGetTelemetryResponse transceiver_get_telemetry = 4002;
+    }
+}
+
+// Basic request/response types
+message GetNextIdRequest {}
+message GetNextIdResponse {
+    uint64 id = 1;
+    uint64 epoch_id = 2;
+}
+
+message AuthenticateRequest {
+    bytes challenge = 1;
+}
+message AuthenticateResponse {
+    bytes signature = 1;
+    bytes certificate_chain = 2;
+}
+
+message EnableDebugTelemRequest {
+    uint32 duration_s = 1;
+}
+message EnableDebugTelemResponse {}
+
+message FactoryResetRequest {}
+message FactoryResetResponse {}
+
+message GetDeviceInfoRequest {}
+message GetDeviceInfoResponse {
+    DeviceInfo device_info = 1;
+}
+
+message DeviceInfo {
+    string id = 1;
+    string hardware_version = 2;
+    string software_version = 3;
+    string manufactured_version = 4;
+    string country_code = 5;
+    int32 utc_offset_s = 6;
+    bool software_partitions_equal = 7;
+    bool is_dev = 8;
+    int32 bootcount = 9;
+    int32 anti_rollback_version = 10;
+    bool is_hitl = 11;
+    bool dish_cohoused = 1001;
+    BootInfo boot_info = 12;
+}
+
+message BootInfo {
+    int32 count_by_reason_sw_update_reboot = 1;
+    int32 count_by_reason_unknown = 2;
+    int32 count_by_reason_power_cycle = 3;
+    int32 count_by_reason_command = 4;
+    int32 count_by_reason_software_panic = 5;
+    int32 count_by_reason_fatal = 6;
+    int32 count_by_reason_faulted = 7;
+    int32 last_reason = 8;
+    int32 last_count = 9;
+}
+
+message GetHistoryRequest {}
+message GetHistoryResponse {
+    uint64 current = 1;
+    repeated float pop_ping_drop_rate = 1001;
+    repeated float pop_ping_latency_ms = 1002;
+    repeated float downlink_throughput_bps = 1003;
+    repeated float uplink_throughput_bps = 1004;
+    repeated float snr = 1005;
+    repeated bool scheduled = 1006;
+    repeated bool obstructed = 1007;
+}
+
+message GetLogRequest {
+    bytes last_id = 1;
+    bool stream = 2;
+}
+message GetLogResponse {
+    bytes syslog = 1;
+    bytes offline_log = 2;
+}
+
+message GetNetworkInterfacesRequest {}
+message GetNetworkInterfacesResponse {
+    repeated NetworkInterface network_interfaces = 1006;
+}
+
+message NetworkInterface {
+    string name = 1;
+    bytes mac = 2;
+    repeated string ip_addresses = 3;
+}
+
+message GetPingRequest {}
+message GetPingResponse {
+    PingResult results = 1;
+}
+
+message PingHostRequest {
+    string hostname = 1;
+}
+message PingHostResponse {
+    PingResult results = 1;
+}
+
+message PingResult {
+    float drop_rate = 1;
+    float latency_ms = 2;
+}
+
+message GetStatusRequest {}
+
+message DishGetStatusResponse {
+    DeviceInfo device_info = 1;
+    DeviceState device_state = 2;
+    DishState state = 1006;
+    DishAlerts alerts = 1005;
+    DishObstructionStats obstruction_stats = 1004;
+    float snr = 1001;
+    float seconds_to_first_nonempty_slot = 1002;
+    float pop_ping_drop_rate = 1003;
+    float pop_ping_latency_ms = 1007;
+    float downlink_throughput_bps = 1008;
+    float uplink_throughput_bps = 1009;
+    uint32 uptime_s = 1010;
+    DishGpsStats gps_stats = 1011;
+    bool ready_states = 1013;
+    uint32 class_of_service = 1014;
+    SoftwareUpdateState software_update_state = 1015;
+    DishConfig config = 1016;
+    bool mobility_class = 1017;
+    bool is_cell_disabled = 1018;
+    uint32 seconds_since_last_1s_outage = 1019;
+    uint32 seconds_since_last_2s_outage = 1020;
+    uint32 seconds_since_last_5s_outage = 1021;
+    uint32 seconds_since_last_15s_outage = 1022;
+    uint32 seconds_since_last_60s_outage = 1023;
+    uint32 seconds_since_last_300s_outage = 1024;
+    bool has_actuators = 1025;
+    DisablementCode disablement_code = 1026;
+    bool has_signed_cals = 1027;
+    bool swsz_check_enabled = 1028;
+    OutageInfo outage = 1029;
+    bool gps_valid = 1030;
+    float eirp_exceeded_s = 1031;
+    AlignmentStats alignment_stats = 1032;
+    InitializationDurationS initialization_duration_s = 1033;
+    bool is_scp_enabled = 1034;
+    bool has_ethernet_backhaul = 1035;
+}
+
+message DeviceState {
+    uint64 uptime_s = 1;
+}
+
+enum DishState {
+    UNKNOWN = 0;
+    CONNECTED = 1;
+    BOOTING = 2;
+    SEARCHING = 3;
+    STOWED = 4;
+    THERMAL_SHUTDOWN = 5;
+    SLEEPING = 6;
+    MOVING = 7;
+}
+
+enum DisablementCode {
+    OKAY = 0;
+    NO_ACTIVE_ACCOUNT = 1;
+    TOO_FAR_FROM_SERVICE_ADDRESS = 2;
+    IN_OCEAN = 3;
+    INVALID_COUNTRY = 4;
+    BLOCKED_COUNTRY = 5;
+    DATA_OVERAGE_SANDBOX_POLICY = 6;
+    UNKNOWN_DISABLEMENT = 7;
+}
+
+message DishAlerts {
+    bool motors_stuck = 1;
+    bool thermal_throttle = 2;
+    bool thermal_shutdown = 3;
+    bool mast_not_near_vertical = 4;
+    bool unexpected_location = 5;
+    bool slow_ethernet_speeds = 6;
+    bool roaming = 7;
+    bool install_pending = 8;
+    bool is_heating = 9;
+    bool power_supply_thermal_throttle = 10;
+    bool is_power_save_idle = 11;
+    bool moving_while_not_mobile = 12;
+    bool moving_fast_while_not_aviation = 13;
+    bool moving_too_fast_for_policy = 14;
+    bool dbf_telem_stale = 15;
+}
+
+message DishObstructionStats {
+    bool currently_obstructed = 1;
+    float fraction_obstructed = 2;
+    float time_obstructed = 3;
+    repeated float wedge_fraction_obstructed = 4;
+    repeated float wedge_abs_fraction_obstructed = 5;
+    float valid_s = 6;
+    float avg_prolonged_obstruction_duration_s = 7;
+    float avg_prolonged_obstruction_interval_s = 8;
+    bool avg_prolonged_obstruction_valid = 9;
+}
+
+message DishGpsStats {
+    bool gps_valid = 1;
+    uint32 gps_sats = 2;
+    bool no_sats_after_ttff = 3;
+    bool inhibit_gps = 4;
+}
+
+message SoftwareUpdateState {
+    string software_update_state = 1;
+    float software_update_progress = 2;
+}
+
+message DishConfig {
+    bool snow_melt_mode = 1;
+    bool location_request_mode = 2;
+    bool level_dish_mode = 3;
+    bool power_save_start_minutes = 4;
+    bool power_save_duration_minutes = 5;
+    bool power_save_mode = 6;
+    bool apply_snow_melt = 7;
+}
+
+message OutageInfo {
+    string cause = 1;
+    uint64 start_timestamp_ns = 2;
+    uint64 duration_ns = 3;
+    bool did_switch = 4;
+}
+
+message AlignmentStats {
+    bool has_actuators = 1;
+    float actuator_state = 2;
+    float tilt_angle_deg = 3;
+    float boresight_azimuth_deg = 4;
+    float boresight_elevation_deg = 5;
+    float desired_boresight_azimuth_deg = 6;
+    float desired_boresight_elevation_deg = 7;
+    float attitude_estimation_state = 8;
+    float attitude_uncertainty_deg = 9;
+}
+
+message InitializationDurationS {
+    uint32 attitude_initialization = 1;
+    uint32 burst_detected = 2;
+    uint32 ekf_converged = 3;
+    uint32 first_cplane = 4;
+    uint32 first_pop_ping = 5;
+    uint32 gps_valid = 6;
+    uint32 initial_network_entry = 7;
+    uint32 network_schedule = 8;
+    uint32 rf_ready = 9;
+    uint32 stable_connection = 10;
+}
+
+message RebootRequest {}
+message DishRebootResponse {}
+
+message SetSkuRequest {
+    string sku = 1;
+    string country_code = 2;
+    bool pin_country_code = 3;
+    bool custom_power_config = 4;
+}
+message DishSetSkuResponse {}
+
+message SetTrustedKeysRequest {
+    repeated bytes keys = 1;
+}
+message SetTrustedKeysResponse {}
+
+message SpeedTestRequest {}
+message SpeedTestResponse {
+    float download_bps = 1;
+    float upload_bps = 2;
+    float latency_ms = 3;
+    float download_mbps_100th = 4;
+    float download_mbps_10th = 5;
+    float download_mbps_50th = 6;
+    float upload_mbps_100th = 7;
+    float upload_mbps_10th = 8;
+    float upload_mbps_50th = 9;
+}
+
+message UpdateRequest {
+    bool deferrable = 1;
+}
+message DishUpdateResponse {}
+
+message GetLocationRequest {}
+message GetLocationResponse {
+    LlaPosition lla = 1;
+    double source_timestamp_ns = 2;
+}
+
+message LlaPosition {
+    double lat = 1;
+    double lon = 2;
+    double alt = 3;
+}
+
+message GetHeapDumpRequest {}
+message GetHeapDumpResponse {
+    bytes heap_dump = 1;
+}
+
+message RestartControlRequest {}
+message RestartControlResponse {}
+
+message FuseRequest {}
+message FuseResponse {}
+
+message GetPersistentStatsRequest {}
+message GetPersistentStatsResponse {}
+
+message GetConnectionsRequest {}
+message GetConnectionsResponse {}
+
+message FlushTelemRequest {}
+message FlushTelemResponse {}
+
+message StartSpeedtestRequest {}
+message StartSpeedtestResponse {}
+
+message GetSpeedtestStatusRequest {}
+message GetSpeedtestStatusResponse {
+    bool running = 1;
+    uint64 id = 2;
+    float up_100th = 3;
+    float down_100th = 4;
+    float up_10th = 5;
+    float down_10th = 6;
+    float up_50th = 7;
+    float down_50th = 8;
+    float up_tcp_90th = 9;
+    float down_tcp_90th = 10;
+    float up_tcp_99th = 11;
+    float down_tcp_99th = 12;
+}
+
+message StartDishStowRequest {
+    bool unstow = 1;
+}
+message DishStowResponse {}
+
+message DishGetContextRequest {}
+message DishGetContextResponse {
+    DeviceInfo device_info = 1;
+    DeviceState device_state = 2;
+}
+
+message DishGetObstructionMapRequest {}
+message DishGetObstructionMapResponse {
+    uint32 num_rows = 1;
+    uint32 num_cols = 2;
+    repeated float snr = 3;
+    float min_elevation_deg = 4;
+}
+
+message DishSetEmcRequest {
+    bool manual_mode = 1;
+    float manual_tilt_deg = 2;
+}
+message DishSetEmcResponse {}
+
+message DishGetEmcRequest {}
+message DishGetEmcResponse {}
+
+message DishSetConfigRequest {
+    DishConfig dish_config = 1;
+}
+message DishSetConfigResponse {}
+
+message DishGetConfigRequest {}
+message DishGetConfigResponse {
+    DishConfig dish_config = 1;
+}
+
+// WiFi messages
+message WifiGetClientsRequest {}
+message WifiGetClientsResponse {
+    repeated WifiClient clients = 1;
+    bool has_eth_clients = 2;
+}
+
+message WifiClient {
+    string name = 1;
+    bytes mac_address = 2;
+    string ip_address = 3;
+    int32 signal_strength = 4;
+    int32 rx_stats = 5;
+    int32 tx_stats = 6;
+    uint64 associated_time_s = 7;
+    string mode_str = 8;
+    string iface = 9;
+    string iface_name = 10;
+    int32 snr = 11;
+    int32 psmode = 12;
+    int64 rx_data = 13;
+    int64 tx_data = 14;
+    int32 rx_rate = 15;
+    int32 tx_rate = 16;
+    string domain = 17;
+    bool is_bypass = 18;
+}
+
+message WifiGetHistoryRequest {}
+message WifiGetHistoryResponse {
+    uint64 current = 1;
+    repeated float ping_drop_rate = 1001;
+    repeated float ping_latency_ms = 1002;
+}
+
+message WifiGetDiagnosticsRequest {}
+message WifiGetDiagnosticsResponse {
+    repeated NetworkInfo network_info = 1;
+}
+
+message NetworkInfo {
+    string network_name = 1;
+}
+
+message WifiGetConfigRequest {}
+message WifiGetConfigResponse {
+    WifiConfig wifi_config = 1;
+}
+
+message WifiConfig {
+    string network_name = 1;
+    bool open = 2;
+}
+
+message WifiSetConfigRequest {
+    WifiConfig wifi_config = 1;
+}
+message WifiSetConfigResponse {}
+
+message WifiSetupRequest {
+    bool skip = 1;
+    string network_name = 2;
+    string network_password = 3;
+}
+message WifiSetupResponse {}
+
+message WifiGetPingMetricsRequest {}
+message WifiGetPingMetricsResponse {
+    float latency = 1;
+    float drop_rate = 2;
+}
+
+message WifiSelfTestRequest {}
+message WifiSelfTestResponse {
+    bool passed = 1;
+}
+
+message WifiRfTestRequest {}
+message WifiRfTestResponse {}
+
+// Transceiver messages  
+message TransceiverGetStatusRequest {}
+message TransceiverGetStatusResponse {}
+
+message TransceiverGetTelemetryRequest {}
+message TransceiverGetTelemetryResponse {}
