@@ -103,7 +103,9 @@ struct ClientOutput {
 #[derive(Serialize)]
 struct SpeedtestOutput {
     download_mbps: f32,
+    download_stdev_mbps: f32,
     upload_mbps: f32,
+    upload_stdev_mbps: f32,
     latency_ms: Option<f32>,
 }
 
@@ -493,7 +495,7 @@ fn bar_fill(elapsed_s: u64, total_s: u64, width: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::bar_fill;
+    use super::{bar_fill, stdev_mbps};
 
     #[test]
     fn bar_scales_with_elapsed() {
@@ -502,10 +504,17 @@ mod tests {
         assert_eq!(bar_fill(50, 50, 20), 20);
         assert_eq!(bar_fill(99, 50, 20), 20);
     }
+
+    #[test]
+    fn stdev_of_samples() {
+        assert_eq!(stdev_mbps(&[]), 0.0);
+        let s = stdev_mbps(&[2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]);
+        assert!((s - 2.0).abs() < 1e-6, "got {s}");
+    }
 }
 
-fn median_mbps(samples: Vec<f32>) -> f32 {
-    let mut values: Vec<f32> = samples.into_iter().filter(|v| v.is_finite()).collect();
+fn median_mbps(samples: &[f32]) -> f32 {
+    let mut values: Vec<f32> = samples.iter().copied().filter(|v| v.is_finite()).collect();
     if values.is_empty() {
         return 0.0;
     }
@@ -516,6 +525,16 @@ fn median_mbps(samples: Vec<f32>) -> f32 {
     } else {
         (values[mid - 1] + values[mid]) / 2.0
     }
+}
+
+fn stdev_mbps(samples: &[f32]) -> f32 {
+    let values: Vec<f32> = samples.iter().copied().filter(|v| v.is_finite()).collect();
+    if values.is_empty() {
+        return 0.0;
+    }
+    let mean = values.iter().sum::<f32>() / values.len() as f32;
+    let var = values.iter().map(|v| (v - mean).powi(2)).sum::<f32>() / values.len() as f32;
+    var.sqrt()
 }
 
 fn speedtest_err_name(code: i32) -> String {
@@ -663,21 +682,21 @@ async fn cmd_speedtest(json: bool, target: &str) -> Result<()> {
         ));
     }
 
+    let down = status
+        .down
+        .as_ref()
+        .map(|d| d.throughputs_mbps.clone())
+        .unwrap_or_default();
+    let up = status
+        .up
+        .as_ref()
+        .map(|d| d.throughputs_mbps.clone())
+        .unwrap_or_default();
     let output = SpeedtestOutput {
-        download_mbps: median_mbps(
-            status
-                .down
-                .as_ref()
-                .map(|d| d.throughputs_mbps.clone())
-                .unwrap_or_default(),
-        ),
-        upload_mbps: median_mbps(
-            status
-                .up
-                .as_ref()
-                .map(|d| d.throughputs_mbps.clone())
-                .unwrap_or_default(),
-        ),
+        download_mbps: median_mbps(&down),
+        download_stdev_mbps: stdev_mbps(&down),
+        upload_mbps: median_mbps(&up),
+        upload_stdev_mbps: stdev_mbps(&up),
         latency_ms: None,
     };
 
@@ -688,14 +707,16 @@ async fn cmd_speedtest(json: bool, target: &str) -> Result<()> {
             println!("{}", "═══ Speed Test Results ═══".cyan().bold());
             println!();
             println!(
-                "  {} {} Mbps",
+                "  {} {} Mbps (±{:.2})",
                 "Download:".white().bold(),
-                format!("{:.2}", output.download_mbps).green()
+                format!("{:.2}", output.download_mbps).green(),
+                output.download_stdev_mbps
             );
             println!(
-                "  {} {} Mbps",
+                "  {} {} Mbps (±{:.2})",
                 "Upload:  ".white().bold(),
-                format!("{:.2}", output.upload_mbps).green()
+                format!("{:.2}", output.upload_mbps).green(),
+                output.upload_stdev_mbps
             );
             match output.latency_ms {
                 Some(ms) => println!("  {} {:.1} ms", "Latency: ".white().bold(), ms),
