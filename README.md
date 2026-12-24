@@ -18,32 +18,50 @@ A command-line interface for interacting with your Starlink dish's local gRPC AP
 
 All commands support `--json` for scripting.
 
-## Installation
+## Prerequisites
 
-### From crates.io (coming soon)
-```bash
-cargo install starlink-cli
-```
-
-### From source
-```bash
-# Prerequisites: Rust and protoc
-cargo install --git https://github.com/danfedick/starlink-cli
-```
-
-### Prerequisites
-
-- **Rust** 1.70+ ([install](https://rustup.rs))
-- **protoc** (Protocol Buffers compiler)
+- **Rust** 1.70+ via [rustup](https://rustup.rs) (**not** your distro's `cargo`/`rustc` packages — they're usually too old to build this crate).
+  ```bash
+  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+  source "$HOME/.cargo/env"
+  rustc --version && cargo --version
+  ```
+  If you previously installed the distro packages, remove them first so they don't shadow the rustup toolchain:
+  ```bash
+  sudo apt remove rustc cargo   # Debian/Ubuntu
+  ```
+  Make sure `~/.cargo/bin` is on your `PATH` (the rustup installer handles new shells; `source "$HOME/.cargo/env"` fixes the current one).
+- **protoc** (Protocol Buffers compiler, needed at build time)
   ```bash
   # Debian/Ubuntu
   sudo apt-get install protobuf-compiler
-  
+
   # macOS
   brew install protobuf
-  
+
   # Or download from https://github.com/protocolbuffers/protobuf/releases
   ```
+
+## Installation
+
+This crate is not published on crates.io yet, so install from git or from a local clone. Do not use `sudo` with `cargo install` — it installs as root and the binary won't land on your `PATH`.
+
+### From git
+```bash
+cargo install --git https://github.com/danfedick/starlink-cli
+```
+
+### From a local clone
+```bash
+git clone https://github.com/danfedick/starlink-cli.git
+cd starlink-cli
+cargo install --path .
+```
+
+Either way, the installed binary is called `starlink` (not `starlink-cli`). Verify it with:
+```bash
+starlink --help
+```
 
 ## Usage
 
@@ -66,11 +84,20 @@ starlink stow
 # Unstow and resume
 starlink stow --unstow
 
-# Reboot dish
+# Reboot dish (asks for confirmation; --yes to skip)
 starlink reboot
 
 # Get GPS location (requires app setting enabled)
 starlink location
+```
+
+### Target endpoint
+
+All commands talk to the dish at `192.168.100.1:9200`, except `clients` and `speedtest`, which query the Starlink router at `192.168.1.1:9000`. Override either with `--target`:
+
+```bash
+starlink --target 192.168.100.1:9200 status
+starlink --target 192.168.2.1:9000 clients
 ```
 
 ### Example Output
@@ -98,7 +125,7 @@ starlink location
 
 ```bash
 # Parse with jq
-starlink status --json | jq '.latency_ms'
+starlink status --json | jq '.pop_ping_latency_ms'
 starlink clients --json | jq '.[] | {name, ip: .ip_address}'
 
 # Use in scripts
@@ -121,6 +148,15 @@ To use the `location` command:
 4. Enable "allow access on local network"
 
 ## Troubleshooting
+
+### `cargo: command not found` after installing Rust
+- Your shell doesn't have the cargo bin dir on `PATH` yet. Run `source "$HOME/.cargo/env"` or open a new terminal.
+
+### Build failures about the Rust version or edition
+- You're probably on the distro `cargo` instead of rustup. Remove it (`sudo apt remove rustc cargo`), install via rustup (see Prerequisites), then `rustup update`.
+
+### `cargo install starlink-cli` finds no matching package
+- Expected — the crate isn't on crates.io yet. Install from git (see Installation).
 
 ### "Failed to connect to Starlink dish"
 - Verify you're on the Starlink WiFi or wired to the router
