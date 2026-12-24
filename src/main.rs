@@ -16,11 +16,10 @@ pub mod spacex {
 }
 
 use spacex::api::device::{
-    device_client::DeviceClient,
-    request::Request as RequestType,
-    response::Response as ResponseType,
-    DishState, GetLocationRequest, GetStatusRequest, RebootRequest, SpeedTestRequest,
-    StartDishStowRequest, WifiGetClientsRequest,
+    device_client::DeviceClient, dish_outage::Cause as OutageCause,
+    request::Request as RequestType, response::Response as ResponseType,
+    wifi_client::Interface as WifiInterface, DishOutage, DishStowRequest, GetLocationRequest,
+    GetStatusRequest, RebootRequest, SpeedTestRequest, WifiGetClientsRequest,
 };
 
 const DISH_ADDR: &str = "http://192.168.100.1:9200";
@@ -62,7 +61,7 @@ enum Commands {
 #[derive(Serialize)]
 struct StatusOutput {
     state: String,
-    uptime_seconds: u32,
+    uptime_seconds: u64,
     snr: f32,
     pop_ping_latency_ms: f32,
     pop_ping_drop_rate: f32,
@@ -79,9 +78,9 @@ struct ClientOutput {
     name: String,
     mac_address: String,
     ip_address: String,
-    signal_strength: i32,
+    signal_strength: f32,
     interface: String,
-    snr: i32,
+    snr: f32,
     rx_rate_mbps: f32,
     tx_rate_mbps: f32,
 }
@@ -113,14 +112,7 @@ async fn connect() -> Result<DeviceClient<Channel>> {
     )
 }
 
-fn format_mac(mac: &[u8]) -> String {
-    mac.iter()
-        .map(|b| format!("{:02X}", b))
-        .collect::<Vec<_>>()
-        .join(":")
-}
-
-fn format_uptime(seconds: u32) -> String {
+fn format_uptime(seconds: u64) -> String {
     let days = seconds / 86400;
     let hours = (seconds % 86400) / 3600;
     let mins = (seconds % 3600) / 60;
@@ -137,28 +129,24 @@ fn format_uptime(seconds: u32) -> String {
     }
 }
 
-fn state_to_string(state: i32) -> String {
-    match DishState::try_from(state) {
-        Ok(DishState::Unknown) => "UNKNOWN".to_string(),
-        Ok(DishState::Connected) => "CONNECTED".to_string(),
-        Ok(DishState::Booting) => "BOOTING".to_string(),
-        Ok(DishState::Searching) => "SEARCHING".to_string(),
-        Ok(DishState::Stowed) => "STOWED".to_string(),
-        Ok(DishState::ThermalShutdown) => "THERMAL_SHUTDOWN".to_string(),
-        Ok(DishState::Sleeping) => "SLEEPING".to_string(),
-        Ok(DishState::Moving) => "MOVING".to_string(),
-        Err(_) => format!("UNKNOWN({})", state),
+// No state field in the API; no outage means connected.
+fn outage_state(outage: &Option<DishOutage>) -> String {
+    match outage.as_ref() {
+        None => "CONNECTED".to_string(),
+        Some(outage) => match OutageCause::try_from(outage.cause) {
+            Ok(OutageCause::NoSchedule) => "SEARCHING".to_string(),
+            Ok(cause) => cause.as_str_name().to_string(),
+            Err(_) => format!("OUTAGE({})", outage.cause),
+        },
     }
 }
 
-fn state_colored(state: i32) -> ColoredString {
-    let s = state_to_string(state);
-    match DishState::try_from(state) {
-        Ok(DishState::Connected) => s.green().bold(),
-        Ok(DishState::Booting) | Ok(DishState::Searching) | Ok(DishState::Moving) => s.yellow(),
-        Ok(DishState::ThermalShutdown) => s.red().bold(),
-        Ok(DishState::Stowed) | Ok(DishState::Sleeping) => s.blue(),
-        _ => s.white(),
+fn state_colored(state: &str) -> ColoredString {
+    match state {
+        "CONNECTED" => state.green().bold(),
+        "THERMAL_SHUTDOWN" => state.red().bold(),
+        "STOWED" | "SLEEPING" => state.blue(),
+        _ => state.yellow(),
     }
 }
 
@@ -183,9 +171,10 @@ async fn cmd_status(json: bool) -> Result<()> {
         let obstruction = status.obstruction_stats.as_ref();
 
         let output = StatusOutput {
-            state: state_to_string(status.state),
-            uptime_seconds: status.uptime_s,
-            snr: status.snr,
+            state: outage_state(&status.outage),
+            uptime_seconds: status.device_state.as_ref().map(|d| d.uptime_s).unwrap_or(0),
+            // SNR was removed from the dish API; approximate it from signal_quality (0.0-1.0).
+            snr: status.signal_quality * 10.0,
             pop_ping_latency_ms: status.pop_ping_latency_ms,
             pop_ping_drop_rate: status.pop_ping_drop_rate,
             downlink_throughput_mbps: status.downlink_throughput_bps / 1_000_000.0,
@@ -208,12 +197,12 @@ async fn cmd_status(json: bool) -> Result<()> {
             println!(
                 "  {} {}",
                 "State:".white().bold(),
-                state_colored(status.state)
+                state_colored(&output.state)
             );
             println!(
                 "  {} {}",
                 "Uptime:".white().bold(),
-                format_uptime(status.uptime_s).green()
+                format_uptime(output.uptime_seconds).green()
             );
             println!(
                 "  {} {}",
@@ -295,13 +284,19 @@ async fn cmd_clients(json: bool) -> Result<()> {
                 } else {
                     c.name.clone()
                 },
-                mac_address: format_mac(&c.mac_address),
+                mac_address: c.mac_address.clone(),
                 ip_address: c.ip_address.clone(),
                 signal_strength: c.signal_strength,
-                interface: c.iface_name.clone(),
+                interface: if c.iface_name.is_empty() {
+                    WifiInterface::try_from(c.iface)
+                        .map(|i| i.as_str_name().to_string())
+                        .unwrap_or_else(|_| "(unknown)".to_string())
+                } else {
+                    c.iface_name.clone()
+                },
                 snr: c.snr,
-                rx_rate_mbps: c.rx_rate as f32 / 1000.0,
-                tx_rate_mbps: c.tx_rate as f32 / 1000.0,
+                rx_rate_mbps: c.rx_stats.as_ref().map(|s| s.rate_mbps as f32).unwrap_or(0.0),
+                tx_rate_mbps: c.tx_stats.as_ref().map(|s| s.rate_mbps as f32).unwrap_or(0.0),
             })
             .collect();
 
@@ -322,7 +317,7 @@ async fn cmd_clients(json: bool) -> Result<()> {
                     println!("      MAC: {}", client.mac_address.white());
                     println!("      IP:  {}", client.ip_address.green());
                     println!(
-                        "      Signal: {} dBm  SNR: {} dB",
+                        "      Signal: {:.1} dBm  SNR: {:.1} dB",
                         client.signal_strength, client.snr
                     );
                     println!(
@@ -365,7 +360,7 @@ async fn cmd_reboot(json: bool) -> Result<()> {
         .context("Failed to reboot dish")?;
 
     let resp = response.into_inner();
-    let success = matches!(resp.response, Some(ResponseType::DishReboot(_)));
+    let success = matches!(resp.response, Some(ResponseType::Reboot(_)));
 
     if json {
         println!(
@@ -407,7 +402,7 @@ async fn cmd_stow(json: bool, unstow: bool) -> Result<()> {
         id: 1,
         epoch_id: 0,
         target_id: String::new(),
-        request: Some(RequestType::DishStow(StartDishStowRequest { unstow })),
+        request: Some(RequestType::DishStow(DishStowRequest { unstow })),
     };
 
     let response = client
@@ -467,10 +462,15 @@ async fn cmd_speedtest(json: bool) -> Result<()> {
         request: Some(RequestType::SpeedTest(SpeedTestRequest {})),
     };
 
-    let response = client
-        .handle(request)
-        .await
-        .context("Failed to run speed test")?;
+    let response = match client.handle(request).await {
+        Err(status) if status.code() == tonic::Code::Unimplemented => {
+            return Err(anyhow!(
+                "Speed test is not supported by this dish's firmware \
+                 (the blocking SpeedTest RPC was removed)"
+            ))
+        }
+        response => response.context("Failed to run speed test")?,
+    };
 
     let resp = response.into_inner();
     if let Some(ResponseType::SpeedTest(result)) = resp.response {
@@ -487,14 +487,14 @@ async fn cmd_speedtest(json: bool) -> Result<()> {
             println!("{}", "═══ Speed Test Results ═══".cyan().bold());
             println!();
             println!(
-                "  {} {:.2} Mbps",
+                "  {} {} Mbps",
                 "Download:".white().bold(),
-                output.download_mbps.to_string().green()
+                format!("{:.2}", output.download_mbps).green()
             );
             println!(
-                "  {} {:.2} Mbps",
+                "  {} {} Mbps",
                 "Upload:  ".white().bold(),
-                output.upload_mbps.to_string().green()
+                format!("{:.2}", output.upload_mbps).green()
             );
             println!(
                 "  {} {:.1} ms",

@@ -1,3 +1,8 @@
+// NOTE: This file is a minimal subset of the dish API. Only the messages
+// and fields used by this CLI are verified against current dish firmware
+// (via gRPC server reflection, 2026-12-24); the rest is historical and may
+// not match the live API. To verify or extend a definition, e.g.:
+//   grpcurl -plaintext 192.168.100.1:9200 describe SpaceX.API.Device.Request
 syntax = "proto3";
 package SpaceX.API.Device;
 
@@ -7,7 +12,18 @@ option go_package = "spacex.com/api/device";
 
 service Device {
     rpc Handle(Request) returns (Response);
-    rpc Stream(stream Request) returns (stream Response);
+    rpc Stream(stream ToDevice) returns (stream FromDevice);
+}
+
+message ToDevice {
+    oneof message {
+        Request request = 1;
+    }
+}
+message FromDevice {
+    oneof message {
+        Response response = 1;
+    }
 }
 
 message Request {
@@ -19,14 +35,14 @@ message Request {
         AuthenticateRequest authenticate = 1005;
         EnableDebugTelemRequest enable_debug_telem = 1034;
         FactoryResetRequest factory_reset = 1011;
-        GetDeviceInfoRequest get_device_info = 1004;
+        GetDeviceInfoRequest get_device_info = 1008;
         GetHistoryRequest get_history = 1007;
         GetLogRequest get_log = 1012;
         GetNetworkInterfacesRequest get_network_interfaces = 1015;
         GetPingRequest get_ping = 1009;
         PingHostRequest ping_host = 1016;
-        GetStatusRequest get_status = 1001;
-        RebootRequest reboot = 1002;
+        GetStatusRequest get_status = 1004;
+        RebootRequest reboot = 1001;
         SetSkuRequest set_sku = 1013;
         SetTrustedKeysRequest set_trusted_keys = 1010;
         SpeedTestRequest speed_test = 1003;
@@ -40,7 +56,7 @@ message Request {
         FlushTelemRequest flush_telem = 1026;
         StartSpeedtestRequest start_speedtest = 1027;
         GetSpeedtestStatusRequest get_speedtest_status = 1028;
-        StartDishStowRequest dish_stow = 2002;
+        DishStowRequest dish_stow = 2002;
         DishGetContextRequest dish_get_context = 2003;
         DishGetObstructionMapRequest dish_get_obstruction_map = 2008;
         DishSetEmcRequest dish_set_emc = 2007;
@@ -64,7 +80,7 @@ message Request {
 message Response {
     uint64 id = 1;
     SpaceX.API.Status.Status status = 2;
-    SpaceX.API.Status.Status api_version = 3;
+    uint64 api_version = 3;
     oneof response {
         GetNextIdResponse get_next_id = 1006;
         AuthenticateResponse authenticate = 1005;
@@ -76,8 +92,8 @@ message Response {
         GetNetworkInterfacesResponse get_network_interfaces = 1015;
         GetPingResponse get_ping = 1009;
         PingHostResponse ping_host = 1016;
-        DishGetStatusResponse dish_get_status = 1001;
-        DishRebootResponse dish_reboot = 1002;
+        DishGetStatusResponse dish_get_status = 2004;
+        RebootResponse reboot = 1001;
         DishSetSkuResponse dish_set_sku = 1013;
         SetTrustedKeysResponse set_trusted_keys = 1010;
         SpeedTestResponse speed_test = 1003;
@@ -144,16 +160,6 @@ message DeviceInfo {
     string id = 1;
     string hardware_version = 2;
     string software_version = 3;
-    string manufactured_version = 4;
-    string country_code = 5;
-    int32 utc_offset_s = 6;
-    bool software_partitions_equal = 7;
-    bool is_dev = 8;
-    int32 bootcount = 9;
-    int32 anti_rollback_version = 10;
-    bool is_hitl = 11;
-    bool dish_cohoused = 1001;
-    BootInfo boot_info = 12;
 }
 
 message BootInfo {
@@ -222,40 +228,33 @@ message GetStatusRequest {}
 message DishGetStatusResponse {
     DeviceInfo device_info = 1;
     DeviceState device_state = 2;
-    DishState state = 1006;
-    DishAlerts alerts = 1005;
-    DishObstructionStats obstruction_stats = 1004;
-    float snr = 1001;
-    float seconds_to_first_nonempty_slot = 1002;
     float pop_ping_drop_rate = 1003;
-    float pop_ping_latency_ms = 1007;
-    float downlink_throughput_bps = 1008;
-    float uplink_throughput_bps = 1009;
-    uint32 uptime_s = 1010;
-    DishGpsStats gps_stats = 1011;
-    bool ready_states = 1013;
-    uint32 class_of_service = 1014;
-    SoftwareUpdateState software_update_state = 1015;
-    DishConfig config = 1016;
-    bool mobility_class = 1017;
-    bool is_cell_disabled = 1018;
-    uint32 seconds_since_last_1s_outage = 1019;
-    uint32 seconds_since_last_2s_outage = 1020;
-    uint32 seconds_since_last_5s_outage = 1021;
-    uint32 seconds_since_last_15s_outage = 1022;
-    uint32 seconds_since_last_60s_outage = 1023;
-    uint32 seconds_since_last_300s_outage = 1024;
-    bool has_actuators = 1025;
-    DisablementCode disablement_code = 1026;
-    bool has_signed_cals = 1027;
-    bool swsz_check_enabled = 1028;
-    OutageInfo outage = 1029;
-    bool gps_valid = 1030;
-    float eirp_exceeded_s = 1031;
-    AlignmentStats alignment_stats = 1032;
-    InitializationDurationS initialization_duration_s = 1033;
-    bool is_scp_enabled = 1034;
-    bool has_ethernet_backhaul = 1035;
+    DishObstructionStats obstruction_stats = 1004;
+    float downlink_throughput_bps = 1007;
+    float uplink_throughput_bps = 1008;
+    float pop_ping_latency_ms = 1009;
+    DishOutage outage = 1014;
+    float signal_quality = 1057;
+}
+
+message DishOutage {
+    Cause cause = 1;
+    enum Cause {
+        UNKNOWN = 0;
+        BOOTING = 1;
+        STOWED = 2;
+        THERMAL_SHUTDOWN = 3;
+        NO_SCHEDULE = 4;
+        NO_SATS = 5;
+        OBSTRUCTED = 6;
+        NO_DOWNLINK = 7;
+        NO_PINGS = 8;
+        ACTUATOR_ACTIVITY = 9;
+        CABLE_TEST = 10;
+        SLEEPING = 11;
+        SKY_SEARCH = 13;
+        INHIBIT_RF = 14;
+    }
 }
 
 message DeviceState {
@@ -303,15 +302,8 @@ message DishAlerts {
 }
 
 message DishObstructionStats {
-    bool currently_obstructed = 1;
-    float fraction_obstructed = 2;
-    float time_obstructed = 3;
-    repeated float wedge_fraction_obstructed = 4;
-    repeated float wedge_abs_fraction_obstructed = 5;
-    float valid_s = 6;
-    float avg_prolonged_obstruction_duration_s = 7;
-    float avg_prolonged_obstruction_interval_s = 8;
-    bool avg_prolonged_obstruction_valid = 9;
+    float fraction_obstructed = 1;
+    bool currently_obstructed = 5;
 }
 
 message DishGpsStats {
@@ -369,7 +361,7 @@ message InitializationDurationS {
 }
 
 message RebootRequest {}
-message DishRebootResponse {}
+message RebootResponse {}
 
 message SetSkuRequest {
     string sku = 1;
@@ -388,13 +380,10 @@ message SpeedTestRequest {}
 message SpeedTestResponse {
     float download_bps = 1;
     float upload_bps = 2;
-    float latency_ms = 3;
-    float download_mbps_100th = 4;
-    float download_mbps_10th = 5;
-    float download_mbps_50th = 6;
-    float upload_mbps_100th = 7;
-    float upload_mbps_10th = 8;
-    float upload_mbps_50th = 9;
+    float latency_s = 3;
+    float download_mbps = 4;
+    float upload_mbps = 5;
+    float latency_ms = 6;
 }
 
 message UpdateRequest {
@@ -404,11 +393,10 @@ message DishUpdateResponse {}
 
 message GetLocationRequest {}
 message GetLocationResponse {
-    LlaPosition lla = 1;
-    double source_timestamp_ns = 2;
+    LLAPosition lla = 1;
 }
 
-message LlaPosition {
+message LLAPosition {
     double lat = 1;
     double lon = 2;
     double alt = 3;
@@ -453,7 +441,7 @@ message GetSpeedtestStatusResponse {
     float down_tcp_99th = 12;
 }
 
-message StartDishStowRequest {
+message DishStowRequest {
     bool unstow = 1;
 }
 message DishStowResponse {}
@@ -495,28 +483,31 @@ message DishGetConfigResponse {
 message WifiGetClientsRequest {}
 message WifiGetClientsResponse {
     repeated WifiClient clients = 1;
-    bool has_eth_clients = 2;
 }
 
 message WifiClient {
     string name = 1;
-    bytes mac_address = 2;
+    string mac_address = 2;
     string ip_address = 3;
-    int32 signal_strength = 4;
-    int32 rx_stats = 5;
-    int32 tx_stats = 6;
-    uint64 associated_time_s = 7;
-    string mode_str = 8;
-    string iface = 9;
-    string iface_name = 10;
-    int32 snr = 11;
-    int32 psmode = 12;
-    int64 rx_data = 13;
-    int64 tx_data = 14;
-    int32 rx_rate = 15;
-    int32 tx_rate = 16;
-    string domain = 17;
-    bool is_bypass = 18;
+    float signal_strength = 4;
+    RxStats rx_stats = 5;
+    TxStats tx_stats = 6;
+    Interface iface = 9;
+    float snr = 10;
+    string iface_name = 26;
+    message RxStats {
+        uint32 rate_mbps = 8;
+    }
+    message TxStats {
+        uint32 rate_mbps = 8;
+    }
+    enum Interface {
+        UNKNOWN = 0;
+        ETH = 1;
+        RF_2GHZ = 2;
+        RF_5GHZ = 3;
+        RF_5GHZ_HIGH = 4;
+    }
 }
 
 message WifiGetHistoryRequest {}
