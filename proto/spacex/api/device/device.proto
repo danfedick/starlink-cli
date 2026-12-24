@@ -422,23 +422,35 @@ message GetConnectionsResponse {}
 message FlushTelemRequest {}
 message FlushTelemResponse {}
 
-message StartSpeedtestRequest {}
+message StartSpeedtestRequest {
+    int32 duration_s = 1;
+    bool send_telemetry = 2;
+}
 message StartSpeedtestResponse {}
 
 message GetSpeedtestStatusRequest {}
 message GetSpeedtestStatusResponse {
+    SpeedtestStatus status = 1;
+}
+
+message SpeedtestStatus {
     bool running = 1;
-    uint64 id = 2;
-    float up_100th = 3;
-    float down_100th = 4;
-    float up_10th = 5;
-    float down_10th = 6;
-    float up_50th = 7;
-    float down_50th = 8;
-    float up_tcp_90th = 9;
-    float down_tcp_90th = 10;
-    float up_tcp_99th = 11;
-    float down_tcp_99th = 12;
+    uint32 id = 2;
+    Direction up = 1000;
+    Direction down = 1001;
+    message Direction {
+        repeated float throughputs_mbps = 1;
+        SpeedtestError err = 2;
+    }
+}
+
+enum SpeedtestError {
+    SPEEDTEST_ERROR_NONE = 0;
+    SPEEDTEST_ERROR_UNKNOWN = 1;
+    SPEEDTEST_ERROR_TOKEN = 2;
+    SPEEDTEST_ERROR_API = 3;
+    SPEEDTEST_ERROR_NO_RESULT = 4;
+    SPEEDTEST_ERROR_OFFLINE = 5;
 }
 
 message DishStowRequest {

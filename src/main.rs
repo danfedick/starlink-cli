@@ -19,7 +19,8 @@ use spacex::api::device::{
     device_client::DeviceClient, dish_outage::Cause as OutageCause,
     request::Request as RequestType, response::Response as ResponseType,
     wifi_client::Interface as WifiInterface, DishOutage, DishStowRequest, GetLocationRequest,
-    GetStatusRequest, RebootRequest, SpeedTestRequest, WifiGetClientsRequest,
+    GetSpeedtestStatusRequest, GetStatusRequest, RebootRequest, SpeedtestError, SpeedtestStatus,
+    StartSpeedtestRequest, WifiGetClientsRequest,
 };
 
 const DISH_ADDR: &str = "http://192.168.100.1:9200";
@@ -98,7 +99,7 @@ struct ClientOutput {
 struct SpeedtestOutput {
     download_mbps: f32,
     upload_mbps: f32,
-    latency_ms: f32,
+    latency_ms: Option<f32>,
 }
 
 #[derive(Serialize)]
@@ -478,41 +479,134 @@ async fn cmd_stow(json: bool, unstow: bool, target: &str) -> Result<()> {
     Ok(())
 }
 
-async fn cmd_speedtest(json: bool, target: &str) -> Result<()> {
-    if !json {
-        println!(
-            "{} {}",
-            "⏳".yellow(),
-            "Running speed test... this may take a minute.".white()
-        );
+fn median_mbps(samples: Vec<f32>) -> f32 {
+    let mut values: Vec<f32> = samples.into_iter().filter(|v| v.is_finite()).collect();
+    if values.is_empty() {
+        return 0.0;
     }
+    values.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let mid = values.len() / 2;
+    if values.len() % 2 == 1 {
+        values[mid]
+    } else {
+        (values[mid - 1] + values[mid]) / 2.0
+    }
+}
 
-    let mut client = connect(target).await?;
+fn speedtest_err_name(code: i32) -> String {
+    SpeedtestError::try_from(code)
+        .map(|e| e.as_str_name().to_string())
+        .unwrap_or_else(|_| format!("code {code}"))
+}
 
+async fn speedtest_status(
+    client: &mut DeviceClient<tonic::transport::Channel>,
+) -> Result<Option<SpeedtestStatus>> {
     let request = spacex::api::device::Request {
         id: 1,
         epoch_id: 0,
         target_id: String::new(),
-        request: Some(RequestType::SpeedTest(SpeedTestRequest {})),
+        request: Some(RequestType::GetSpeedtestStatus(
+            GetSpeedtestStatusRequest {},
+        )),
     };
+    let resp = client
+        .handle(request)
+        .await
+        .context("Failed to poll speed test")?;
+    match resp.into_inner().response {
+        Some(ResponseType::GetSpeedtestStatus(s)) => Ok(s.status),
+        _ => Err(anyhow!("Unexpected response polling speed test")),
+    }
+}
 
-    let response = match client.handle(request).await {
+async fn cmd_speedtest(json: bool, target: &str) -> Result<()> {
+    // Only the router implements the async speedtest flow.
+    let mut client = connect(target).await?;
+
+    let before = speedtest_status(&mut client).await.ok().flatten();
+    let before_id = before.as_ref().map(|s| s.id);
+    let mut seen_running = before.as_ref().map(|s| s.running).unwrap_or(false);
+
+    let start = spacex::api::device::Request {
+        id: 1,
+        epoch_id: 0,
+        target_id: String::new(),
+        request: Some(RequestType::StartSpeedtest(StartSpeedtestRequest {
+            // The router rejects durations >= 25s.
+            duration_s: 20,
+            send_telemetry: false,
+        })),
+    };
+    match client.handle(start).await {
         Err(status) if status.code() == tonic::Code::Unimplemented => {
             return Err(anyhow!(
-                "Speed test is not supported by this dish's firmware \
-                 (the blocking SpeedTest RPC was removed)"
+                "Speed test is not supported by this device's firmware"
             ))
         }
-        response => response.context("Failed to run speed test")?,
+        response => {
+            let resp = response.context("Failed to start speed test")?;
+            if !matches!(
+                resp.into_inner().response,
+                Some(ResponseType::StartSpeedtest(_))
+            ) {
+                return Err(anyhow!("Unexpected response starting speed test"));
+            }
+        }
+    }
+
+    if !json {
+        println!(
+            "{} {}",
+            "\u{23f3}".yellow(),
+            "Running speed test... this may take a minute.".white()
+        );
+    }
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(150);
+    let status = loop {
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        match speedtest_status(&mut client).await? {
+            Some(st) => {
+                seen_running |= st.running;
+                if !st.running && (seen_running || Some(st.id) != before_id) {
+                    break st;
+                }
+            }
+            None => {}
+        }
+        if std::time::Instant::now() > deadline {
+            return Err(anyhow!("Timed out waiting for speed test to finish"));
+        }
     };
 
-    let resp = response.into_inner();
-    if let Some(ResponseType::SpeedTest(result)) = resp.response {
-        let output = SpeedtestOutput {
-            download_mbps: result.download_bps / 1_000_000.0,
-            upload_mbps: result.upload_bps / 1_000_000.0,
-            latency_ms: result.latency_ms,
-        };
+    let up_err = status.up.as_ref().map(|d| d.err).unwrap_or(0);
+    let down_err = status.down.as_ref().map(|d| d.err).unwrap_or(0);
+    if up_err != 0 || down_err != 0 {
+        return Err(anyhow!(
+            "Speed test failed (up: {}, down: {})",
+            speedtest_err_name(up_err),
+            speedtest_err_name(down_err)
+        ));
+    }
+
+    let output = SpeedtestOutput {
+        download_mbps: median_mbps(
+            status
+                .down
+                .as_ref()
+                .map(|d| d.throughputs_mbps.clone())
+                .unwrap_or_default(),
+        ),
+        upload_mbps: median_mbps(
+            status
+                .up
+                .as_ref()
+                .map(|d| d.throughputs_mbps.clone())
+                .unwrap_or_default(),
+        ),
+        latency_ms: None,
+    };
 
         if json {
             println!("{}", serde_json::to_string_pretty(&output)?);
@@ -530,15 +624,15 @@ async fn cmd_speedtest(json: bool, target: &str) -> Result<()> {
                 "Upload:  ".white().bold(),
                 format!("{:.2}", output.upload_mbps).green()
             );
-            println!(
-                "  {} {:.1} ms",
-                "Latency: ".white().bold(),
-                output.latency_ms
-            );
+            match output.latency_ms {
+                Some(ms) => println!("  {} {:.1} ms", "Latency: ".white().bold(), ms),
+                None => println!(
+                    "  {} {}",
+                    "Latency: ".white().bold(),
+                    "n/a (not reported by router speedtest)".white()
+                ),
+            }
         }
-    } else {
-        return Err(anyhow!("Unexpected response from dish"));
-    }
 
     Ok(())
 }
@@ -634,7 +728,7 @@ async fn main() {
         Commands::Clients => cmd_clients(cli.json, router).await,
         Commands::Reboot { yes } => cmd_reboot(cli.json, *yes, dish).await,
         Commands::Stow { unstow } => cmd_stow(cli.json, *unstow, dish).await,
-        Commands::Speedtest => cmd_speedtest(cli.json, dish).await,
+        Commands::Speedtest => cmd_speedtest(cli.json, router).await,
         Commands::Location => cmd_location(cli.json, dish).await,
     };
 

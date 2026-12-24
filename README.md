@@ -93,7 +93,7 @@ starlink location
 
 ### Target endpoint
 
-All commands talk to the dish at `192.168.100.1:9200`, except `clients`, which queries the Starlink router at `192.168.1.1:9000`. Override either with `--target`:
+All commands talk to the dish at `192.168.100.1:9200`, except `clients` and `speedtest`, which query the Starlink router at `192.168.1.1:9000`. Override either with `--target`:
 
 ```bash
 starlink --target 192.168.100.1:9200 status
