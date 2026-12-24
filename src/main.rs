@@ -23,6 +23,7 @@ use spacex::api::device::{
 };
 
 const DISH_ADDR: &str = "http://192.168.100.1:9200";
+const ROUTER_ADDR: &str = "http://192.168.1.1:9000";
 
 #[derive(Parser)]
 #[command(name = "starlink")]
@@ -33,6 +34,10 @@ struct Cli {
     /// Output in JSON format
     #[arg(short, long, global = true)]
     json: bool,
+
+    /// gRPC endpoint (host:port) of the dish or router
+    #[arg(long, global = true)]
+    target: Option<String>,
 
     #[command(subcommand)]
     command: Commands,
@@ -109,11 +114,18 @@ struct SimpleMessage {
     message: String,
 }
 
-async fn connect() -> Result<DeviceClient<Channel>> {
-    DeviceClient::connect(DISH_ADDR).await.context(
-        "Failed to connect to Starlink dish at 192.168.100.1:9200. \
-         Make sure you are connected to the Starlink network.",
-    )
+fn endpoint(addr: &str) -> String {
+    if addr.contains("://") {
+        addr.to_string()
+    } else {
+        format!("http://{addr}")
+    }
+}
+
+async fn connect(addr: &str) -> Result<DeviceClient<Channel>> {
+    DeviceClient::connect(endpoint(addr)).await.context(format!(
+        "Failed to connect to Starlink device at {addr}. Make sure you are on the local network."
+    ))
 }
 
 fn format_uptime(seconds: u64) -> String {
@@ -154,8 +166,8 @@ fn state_colored(state: &str) -> ColoredString {
     }
 }
 
-async fn cmd_status(json: bool) -> Result<()> {
-    let mut client = connect().await?;
+async fn cmd_status(json: bool, target: &str) -> Result<()> {
+    let mut client = connect(target).await?;
 
     let request = spacex::api::device::Request {
         id: 1,
@@ -262,8 +274,8 @@ async fn cmd_status(json: bool) -> Result<()> {
     Ok(())
 }
 
-async fn cmd_clients(json: bool) -> Result<()> {
-    let mut client = connect().await?;
+async fn cmd_clients(json: bool, target: &str) -> Result<()> {
+    let mut client = connect(target).await?;
 
     let request = spacex::api::device::Request {
         id: 1,
@@ -272,10 +284,15 @@ async fn cmd_clients(json: bool) -> Result<()> {
         request: Some(RequestType::WifiGetClients(WifiGetClientsRequest {})),
     };
 
-    let response = client
-        .handle(request)
-        .await
-        .context("Failed to get WiFi clients")?;
+    let response = match client.handle(request).await {
+        Err(status) if status.code() == tonic::Code::Unimplemented => {
+            return Err(anyhow!(
+                "No WiFi client data at {target} (served by the Starlink router; \
+                 unavailable in bypass mode)"
+            ))
+        }
+        response => response.context("Failed to get WiFi clients")?,
+    };
 
     let resp = response.into_inner();
     if let Some(ResponseType::WifiGetClients(clients_resp)) = resp.response {
@@ -357,12 +374,12 @@ fn confirm_reboot() -> Result<bool> {
     Ok(matches!(line.trim().to_lowercase().as_str(), "y" | "yes"))
 }
 
-async fn cmd_reboot(json: bool, yes: bool) -> Result<()> {
+async fn cmd_reboot(json: bool, yes: bool, target: &str) -> Result<()> {
     if !yes && !confirm_reboot()? {
         return Err(anyhow!("Aborted: dish was not rebooted"));
     }
 
-    let mut client = connect().await?;
+    let mut client = connect(target).await?;
 
     let request = spacex::api::device::Request {
         id: 1,
@@ -412,8 +429,8 @@ async fn cmd_reboot(json: bool, yes: bool) -> Result<()> {
     Ok(())
 }
 
-async fn cmd_stow(json: bool, unstow: bool) -> Result<()> {
-    let mut client = connect().await?;
+async fn cmd_stow(json: bool, unstow: bool, target: &str) -> Result<()> {
+    let mut client = connect(target).await?;
 
     let request = spacex::api::device::Request {
         id: 1,
@@ -461,7 +478,7 @@ async fn cmd_stow(json: bool, unstow: bool) -> Result<()> {
     Ok(())
 }
 
-async fn cmd_speedtest(json: bool) -> Result<()> {
+async fn cmd_speedtest(json: bool, target: &str) -> Result<()> {
     if !json {
         println!(
             "{} {}",
@@ -470,7 +487,7 @@ async fn cmd_speedtest(json: bool) -> Result<()> {
         );
     }
 
-    let mut client = connect().await?;
+    let mut client = connect(target).await?;
 
     let request = spacex::api::device::Request {
         id: 1,
@@ -526,8 +543,8 @@ async fn cmd_speedtest(json: bool) -> Result<()> {
     Ok(())
 }
 
-async fn cmd_location(json: bool) -> Result<()> {
-    let mut client = connect().await?;
+async fn cmd_location(json: bool, target: &str) -> Result<()> {
+    let mut client = connect(target).await?;
 
     let request = spacex::api::device::Request {
         id: 1,
@@ -610,13 +627,15 @@ async fn cmd_location(json: bool) -> Result<()> {
 async fn main() {
     let cli = Cli::parse();
 
-    let result = match cli.command {
-        Commands::Status => cmd_status(cli.json).await,
-        Commands::Clients => cmd_clients(cli.json).await,
-        Commands::Reboot { yes } => cmd_reboot(cli.json, yes).await,
-        Commands::Stow { unstow } => cmd_stow(cli.json, unstow).await,
-        Commands::Speedtest => cmd_speedtest(cli.json).await,
-        Commands::Location => cmd_location(cli.json).await,
+    let dish = cli.target.as_deref().unwrap_or(DISH_ADDR);
+    let router = cli.target.as_deref().unwrap_or(ROUTER_ADDR);
+    let result = match &cli.command {
+        Commands::Status => cmd_status(cli.json, dish).await,
+        Commands::Clients => cmd_clients(cli.json, router).await,
+        Commands::Reboot { yes } => cmd_reboot(cli.json, *yes, dish).await,
+        Commands::Stow { unstow } => cmd_stow(cli.json, *unstow, dish).await,
+        Commands::Speedtest => cmd_speedtest(cli.json, dish).await,
+        Commands::Location => cmd_location(cli.json, dish).await,
     };
 
     if let Err(e) = result {
