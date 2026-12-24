@@ -551,6 +551,14 @@ async fn cmd_speedtest(json: bool, target: &str) -> Result<()> {
     // Only the router implements the async speedtest flow.
     let mut client = connect(target).await?;
 
+    // Best-effort context; the dish address is fixed so --target is ignored here.
+    if !json {
+        match cmd_status(false, DISH_ADDR).await {
+            Ok(()) => println!(),
+            Err(e) => eprintln!("(dish status unavailable: {e:#})"),
+        }
+    }
+
     let before = speedtest_status(&mut client).await.ok().flatten();
     let before_id = before.as_ref().map(|s| s.id);
     let mut seen_running = before.as_ref().map(|s| s.running).unwrap_or(false);
