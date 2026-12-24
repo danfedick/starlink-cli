@@ -45,7 +45,11 @@ enum Commands {
     /// List WiFi clients connected to the router
     Clients,
     /// Reboot the dish
-    Reboot,
+    Reboot {
+        /// Skip the confirmation prompt
+        #[arg(long)]
+        yes: bool,
+    },
     /// Stow the dish for transport or storage
     Stow {
         /// Unstow the dish instead of stowing
@@ -344,7 +348,20 @@ async fn cmd_clients(json: bool) -> Result<()> {
     Ok(())
 }
 
-async fn cmd_reboot(json: bool) -> Result<()> {
+fn confirm_reboot() -> Result<bool> {
+    use std::io::{self, BufRead, Write};
+    eprint!("Reboot the dish? [y/N]: ");
+    io::stderr().flush()?;
+    let mut line = String::new();
+    io::stdin().lock().read_line(&mut line)?;
+    Ok(matches!(line.trim().to_lowercase().as_str(), "y" | "yes"))
+}
+
+async fn cmd_reboot(json: bool, yes: bool) -> Result<()> {
+    if !yes && !confirm_reboot()? {
+        return Err(anyhow!("Aborted: dish was not rebooted"));
+    }
+
     let mut client = connect().await?;
 
     let request = spacex::api::device::Request {
@@ -596,7 +613,7 @@ async fn main() {
     let result = match cli.command {
         Commands::Status => cmd_status(cli.json).await,
         Commands::Clients => cmd_clients(cli.json).await,
-        Commands::Reboot => cmd_reboot(cli.json).await,
+        Commands::Reboot { yes } => cmd_reboot(cli.json, yes).await,
         Commands::Stow { unstow } => cmd_stow(cli.json, unstow).await,
         Commands::Speedtest => cmd_speedtest(cli.json).await,
         Commands::Location => cmd_location(cli.json).await,

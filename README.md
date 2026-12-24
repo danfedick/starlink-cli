@@ -84,7 +84,7 @@ starlink stow
 # Unstow and resume
 starlink stow --unstow
 
-# Reboot dish
+# Reboot dish (asks for confirmation; --yes to skip)
 starlink reboot
 
 # Get GPS location (requires app setting enabled)
