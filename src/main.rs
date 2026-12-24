@@ -521,6 +521,8 @@ async fn speedtest_status(
 }
 
 async fn cmd_speedtest(json: bool, target: &str) -> Result<()> {
+    use std::io::Write;
+
     // Only the router implements the async speedtest flow.
     let mut client = connect(target).await?;
 
@@ -556,29 +558,39 @@ async fn cmd_speedtest(json: bool, target: &str) -> Result<()> {
     }
 
     if !json {
-        println!(
-            "{} {}",
+        print!(
+            "{} {} ",
             "\u{23f3}".yellow(),
-            "Running speed test... this may take a minute.".white()
+            "Running speed test...".white()
         );
+        std::io::stdout().flush()?;
     }
 
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(150);
-    let status = loop {
+    let result = loop {
         tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-        match speedtest_status(&mut client).await? {
-            Some(st) => {
+        if !json {
+            print!(".");
+            std::io::stdout().flush()?;
+        }
+        match speedtest_status(&mut client).await {
+            Ok(Some(st)) => {
                 seen_running |= st.running;
                 if !st.running && (seen_running || Some(st.id) != before_id) {
-                    break st;
+                    break Ok(st);
                 }
             }
-            None => {}
+            Ok(None) => {}
+            Err(e) => break Err(e),
         }
         if std::time::Instant::now() > deadline {
-            return Err(anyhow!("Timed out waiting for speed test to finish"));
+            break Err(anyhow!("Timed out waiting for speed test to finish"));
         }
     };
+    if !json {
+        println!();
+    }
+    let status = result?;
 
     let up_err = status.up.as_ref().map(|d| d.err).unwrap_or(0);
     let down_err = status.down.as_ref().map(|d| d.err).unwrap_or(0);
