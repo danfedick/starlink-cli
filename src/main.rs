@@ -25,6 +25,11 @@ use spacex::api::device::{
 
 const DISH_ADDR: &str = "http://192.168.100.1:9200";
 const ROUTER_ADDR: &str = "http://192.168.1.1:9000";
+// The router rejects speed test durations >= 25s.
+const SPEEDTEST_DURATION_S: i32 = 20;
+// Up/down phases run sequentially (~2x duration) plus ~10s router overhead.
+const SPEEDTEST_EXPECTED_S: u64 = SPEEDTEST_DURATION_S as u64 * 2 + 10;
+const PROGRESS_BAR_WIDTH: usize = 20;
 
 #[derive(Parser)]
 #[command(name = "starlink")]
@@ -479,6 +484,26 @@ async fn cmd_stow(json: bool, unstow: bool, target: &str) -> Result<()> {
     Ok(())
 }
 
+fn bar_fill(elapsed_s: u64, total_s: u64, width: usize) -> usize {
+    if total_s == 0 {
+        return width;
+    }
+    ((elapsed_s * width as u64) / total_s).min(width as u64) as usize
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bar_fill;
+
+    #[test]
+    fn bar_scales_with_elapsed() {
+        assert_eq!(bar_fill(0, 50, 20), 0);
+        assert_eq!(bar_fill(25, 50, 20), 10);
+        assert_eq!(bar_fill(50, 50, 20), 20);
+        assert_eq!(bar_fill(99, 50, 20), 20);
+    }
+}
+
 fn median_mbps(samples: Vec<f32>) -> f32 {
     let mut values: Vec<f32> = samples.into_iter().filter(|v| v.is_finite()).collect();
     if values.is_empty() {
@@ -521,7 +546,7 @@ async fn speedtest_status(
 }
 
 async fn cmd_speedtest(json: bool, target: &str) -> Result<()> {
-    use std::io::Write;
+    use std::io::{IsTerminal, Write};
 
     // Only the router implements the async speedtest flow.
     let mut client = connect(target).await?;
@@ -535,8 +560,7 @@ async fn cmd_speedtest(json: bool, target: &str) -> Result<()> {
         epoch_id: 0,
         target_id: String::new(),
         request: Some(RequestType::StartSpeedtest(StartSpeedtestRequest {
-            // The router rejects durations >= 25s.
-            duration_s: 20,
+            duration_s: SPEEDTEST_DURATION_S,
             send_telemetry: false,
         })),
     };
@@ -557,23 +581,52 @@ async fn cmd_speedtest(json: bool, target: &str) -> Result<()> {
         }
     }
 
+    let use_bar = !json && std::io::stdout().is_terminal();
     if !json {
-        print!(
-            "{} {} ",
-            "\u{23f3}".yellow(),
-            "Running speed test...".white()
-        );
+        if use_bar {
+            print!("{} Starting speed test...", "\u{23f3}".yellow());
+        } else {
+            print!("{} Running speed test... ", "\u{23f3}".yellow());
+        }
         std::io::stdout().flush()?;
     }
 
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(150);
+    let mut test_started_at: Option<std::time::Instant> = None;
     let result = loop {
         tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        let poll = speedtest_status(&mut client).await;
         if !json {
-            print!(".");
+            if use_bar {
+                if let Ok(Some(st)) = &poll {
+                    if st.running && test_started_at.is_none() {
+                        test_started_at = Some(std::time::Instant::now());
+                        println!();
+                    }
+                }
+                match test_started_at {
+                    None => {
+                        print!(".");
+                    }
+                    Some(t0) => {
+                        let total = SPEEDTEST_EXPECTED_S;
+                        let elapsed = t0.elapsed().as_secs();
+                        let filled = bar_fill(elapsed, total, PROGRESS_BAR_WIDTH);
+                        print!(
+                            "\r{} Testing [{}{}] {:>2}/{total}s",
+                            "\u{23f3}".yellow(),
+                            "#".repeat(filled).green(),
+                            " ".repeat(PROGRESS_BAR_WIDTH - filled),
+                            elapsed.min(99),
+                        );
+                    }
+                }
+            } else {
+                print!(".");
+            }
             std::io::stdout().flush()?;
         }
-        match speedtest_status(&mut client).await {
+        match poll {
             Ok(Some(st)) => {
                 seen_running |= st.running;
                 if !st.running && (seen_running || Some(st.id) != before_id) {
